@@ -1,0 +1,9 @@
+# MATLAB autosaves and temp files
+*.asv
+*.m~
+*.autosave
+*.slxc
+slprj/
+*.mex*
+codegen/
+.DS_Store
