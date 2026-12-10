@@ -1,4 +1,3 @@
-<img width="1897" height="1198" alt="image" src="https://github.com/user-attachments/assets/0e413a7c-fd6c-421c-85bf-36683245fafa" /># Warehouse Robotics Simulation #GlobalStudentChallenge2026
 
 Multi-robot warehouse simulation in MATLAB/Simulink: conflict-free path planning, task allocation, and an AI operations analyst.
 
