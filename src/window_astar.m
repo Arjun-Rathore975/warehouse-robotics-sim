@@ -88,8 +88,8 @@ ids = last;
 while ids(end) ~= s0
     ids(end+1) = parent(ids(end)); %#ok<AGROW>
 end
-cells = mod(flip(ids(:)) - 1, N) + 1;
-cells(end+1:W1) = cells(end);            % pad: wait on the last cell
+cells = mod(flip(ids(:)) - 1, N) + 1;  cells = cells(:);
+cells(end+1:W1, 1) = cells(end);         % pad: wait on the last cell
 [pr, pc] = ind2sub([nr nc], cells);
 path = [pr pc];
 end
