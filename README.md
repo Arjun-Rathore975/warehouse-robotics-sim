@@ -29,8 +29,9 @@ When every robot plans its shortest route on its own, collisions grow faster tha
 | 1 | `step1_layout.m` | 25 m x 40 m warehouse grid: shelves, 160 pick cells, 4 packing stations, 6 chargers |
 | 2 | `step2_astar.m` | Own A* implementation vs Dijkstra: same 42 m path, 93% fewer cells expanded |
 | 3 | `step3_naive_multirobot.m` | Every robot runs A* alone: collisions counted and measured with Monte Carlo |
-| 4 | `step4_reservation_table.m` | Space-time A* plus a shared reservation table: zero collisions |
+| 4 | `step4_reservation_table.m` | Space-time A* plus a shared reservation table: zero collisions | 
 | 5 | `step5_lifelong.m` | Lifelong operation: non-stop orders, Windowed Cooperative A*, throughput vs fleet size |
+| 6 | `step6_allocation.m` | Task allocation: random vs greedy vs optimal (Hungarian) matching, 3 seeds each |
 
 ![A* vs Dijkstra](results/step2_astar_vs_dijkstra.png)
 
@@ -76,9 +77,36 @@ than adding robots.
 *Single-seed results: e.g. 28 robots scored below 24 due to run-to-run variation.
 Step 8 repeats each fleet size over many seeds.*
 
+## Step 6: task allocation (which robot takes which order?)
+
+A pool of 30 open orders, handed out three ways (3 random seeds each):
+- **Random:** any open order, any packing station (baseline)
+- **Greedy:** nearest order, nearest station
+- **Optimal:** every 3 s, robots heading to a pick are re-matched to open orders
+  to minimise *total* distance (Hungarian algorithm, `matchpairs`); stations are
+  chosen by distance **plus** the queue already heading there
+
+| Robots | Random | Greedy | Optimal | Optimal vs random |
+|---:|---:|---:|---:|---:|
+| 8  | 411  | 514 | 500  | +22% |
+| 16 | 757  | 789 | 949  | +25% |
+| 24 | 1043 | 989 | 1183 | +13% |
+| 32 | 1186 | 1157 | 1275 | +8% |
+
+*Orders per hour, mean of 3 seeds.*
+
+![Task allocation](results/step6_allocation.png)
+
+**Findings**
+- Greedy helps small fleets but **backfires as the fleet grows**: sending every
+  robot to its nearest station creates queues (30% of robot time spent waiting at
+  32 robots), and it falls below random at 24+ robots.
+- Optimal matching with queue-aware stations is best from 16 robots up, and cuts
+  order lead time at 24 robots from 139 s to **97 s (30% faster deliveries)**.
+- At 8 robots greedy and optimal are within run-to-run variation.
+
 ## Known limitations (next steps)
 - Prioritised planning is **not complete**: at 14 robots, 1% of runs had a robot that couldn't find a path because higher-priority robots blocked it. Smarter priority ordering is planned.
-- Orders are assigned randomly. Smarter task allocation (nearest robot, optimal matching) comes next.
 - Robots are grid cells moving at 1 cell/s. Simulink differential-drive dynamics come next.
 
 ## Roadmap
@@ -86,13 +114,14 @@ Step 8 repeats each fleet size over many seeds.*
 - [x] Naive multi-robot baseline with collision counting
 - [x] Conflict-free planning (reservation table)
 - [x] Lifelong operation (continuous orders) and throughput vs fleet size
-- [ ] Task allocation: greedy vs optimal assignment vs battery-aware
+- [x] Task allocation: random vs greedy vs optimal (Hungarian) matching
+- [ ] Battery-aware scheduling and charging
 - [ ] Simulink and Stateflow robot model (differential drive, Pure Pursuit)
 - [ ] AI operations analyst (LLM proposes, deterministic checks verify)
 - [ ] Unit tests and CI
 
 ## How to run
-Open MATLAB in this folder and run the step scripts in order. Steps 1–4 use plain MATLAB only.
+Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.
 
 ## References
 1. D. Silver, "Cooperative Pathfinding," AIIDE 2005.
