@@ -75,7 +75,7 @@ ax = nexttile(tl, [2 1]);
 plot_warehouse(W, ax);
 for k = [2 4 6]
     idx = find(M == k);
-    scatter(ax, x(idx), y(idx), 4, cols(k,:), 'filled');
+    scatter(ax, x(idx), y(idx), 4, cols(k,:), 'filled', 'DisplayName', ['Driving: ' modeNames{k}]);
 end
 title(ax, sprintf('Robot path (%d jobs in %d s)', jobs, Tsim));
 
