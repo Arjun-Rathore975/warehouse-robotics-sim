@@ -1,4 +1,4 @@
-
+# Warehouse Robotics Simulation
 Multi-robot warehouse simulation in MATLAB/Simulink: conflict-free path planning, task allocation, and an AI operations analyst.
 
 **Status:** work in progress (MathWorks Global Student Challenge 2026, Robotics track). Solo entry by Arjun Rathore, first-year Mechatronic Engineering, University of Sydney.
