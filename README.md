@@ -128,6 +128,34 @@ roughly 7% below the step 5 curve.
 
 ![Step 7](results/step7_robot.png)
 
+## Step 8 – Robustness: what happens when things go wrong?
+Real warehouses have spills, blocked aisles and broken robots. Step 8 adds
+disruptions to the simulator and measures the cost (24 robots, optimal
+allocation, 5 seeds each, 15-minute runs):
+
+| Disruption | Throughput change |
+|---|---|
+| Central aisle closed for 5 min | −8.7% |
+| **East access lane closed for 5 min** | **−27.8%** |
+| 1 robot breaks down (4% of fleet) | −1.3% |
+| 3 robots break down (12.5%) | −7.5% |
+| 6 robots break down (25%) | −18.7% |
+
+0 collisions and no gridlock in all 70 runs.
+
+**Findings**
+- The **east access lane is the critical link**: closing it costs 3× more than
+  closing the central aisle. A second route there would be the best layout upgrade.
+- **Graceful degradation**: losing 25% of the fleet costs only 19% of throughput,
+  because at 24 robots the packing stations are already near their limit.
+- Throughput is **back to normal within ~45 s** after an aisle reopens.
+
+![Disruptions](results/step8_disruptions.png)
+
+Repeating the fleet-size curve over 5 seeds gives tight error bars (±1–2%):
+
+![Fleet error bars](results/step8_fleet_errorbars.png)
+
 ## Known limitations (next steps)
 - Prioritised planning is **not complete**: at 14 robots, 1% of runs had a robot that couldn't find a path because higher-priority robots blocked it. Smarter priority ordering is planned.
 - Robots in steps 1–6 are grid cells moving at 1 cell/s. Step 7 shows real dynamics average 0.93 m/s, so those throughput numbers are ~7% optimistic.
@@ -142,9 +170,10 @@ roughly 7% below the step 5 curve.
 - [x] Simulink and Stateflow robot model (differential drive, Pure Pursuit)
 - [ ] AI operations analyst (LLM proposes, deterministic checks verify)
 - [ ] Unit tests and CI
+- [x] Robustness: blocked aisles, robot breakdowns, error bars
 
 ## How to run
-Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.
+Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.  Step 7 needs Simulink + Stateflow and builds the model automatically. Step 8 takes about 5 minutes.
 
 ## References
 1. D. Silver, "Cooperative Pathfinding," AIIDE 2005.
