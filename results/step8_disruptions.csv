@@ -1,0 +1,7 @@
+scenario,change_pct,lost_orders
+Normal,0,0
+Central aisle closed,-8.72210953346856,0
+East lane closed,-27.789046653144,0
+1 robot breaks down,-1.28755364806866,0.2
+3 robots break down,-7.5107296137339,1.2
+6 robots break down,-18.6695278969957,3.4
