@@ -157,6 +157,37 @@ Repeating the fleet-size curve over 5 seeds gives tight error bars (±1–2%):
 
 ![Fleet error bars](results/step8_fleet_errorbars.png)
 
+## Step 9 – AI operations analyst: the LLM proposes, the simulator decides
+The simulator measures where robots lose time; an LLM reads those
+measurements and proposes layout changes. Nothing it says is trusted:
+
+1. **Diagnosis** – 3 runs record where robots stand waiting. All 8 worst
+   spots were queues at the packing stations (columns 37–38), not aisles.
+2. **Proposals** – Gemini gets a text map, the hotspots, the station loads
+   and the rules (`results/step9_prompt.txt`) and replies in JSON.
+   A rule-of-thumb proposer runs alongside as a baseline.
+3. **Guardrails** (`src/apply_actions.m`) – fixed rules the LLM can't argue
+   past: only allowed actions, legal station spots, ≥80% of storage kept,
+   everything still reachable. Covered by unit tests.
+4. **Evidence** – each change runs on the same 5 seeds as the current
+   layout; accepted only if the paired gain is significant (t > 2.78).
+   The recommendation is the best gain per unit of cost
+   (1 extra station = 1, 5% of storage lost = 1).
+
+| Same budget | Best rule of thumb | Best LLM |
+|---|---|---|
+| +1 station | +13.7% | – |
+| +2 stations | +19.4% (next to the busiest stations) | **+34.5%** (on the west wall) |
+
+**Recommended:** two stations on the west wall – 1186 → 1596 orders/h with no
+storage lost. The rule of thumb shortens the queues; the LLM noticed that
+robots picking from the left-hand shelves were crossing the whole warehouse
+to pack. Cutting cross-aisles through the shelves cost storage for no
+significant gain. Gemini's reply is saved in `results/step9_llm_reply.txt`,
+so the result can be reproduced without an API key.
+
+![Step 9](results/step9_analyst.png)
+
 ## Step 10 – Automatic tests + CI
 `tests/test_warehouse.m` has 13 tests, each checking a promise the project makes:
 
@@ -187,12 +218,12 @@ Run locally: `runtests('tests')`
 - [x] Task allocation: random vs greedy vs optimal (Hungarian) matching
 - [ ] Battery-aware scheduling and charging
 - [x] Simulink and Stateflow robot model (differential drive, Pure Pursuit)
-- [ ] AI operations analyst (LLM proposes, deterministic checks verify)
+- [x] AI operations analyst (LLM proposes, deterministic checks verify): +34.5% with the same station budget
 - [x] Unit tests and CI
 - [x] Robustness: blocked aisles, robot breakdowns, error bars
 
 ## How to run
-Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.  Step 7 needs Simulink + Stateflow and builds the model automatically. Step 8 takes about 5 minutes. Tests: runtests('tests')
+Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.  Step 7 needs Simulink + Stateflow and builds the model automatically. Step 8 takes about 5 minutes. Tests: runtests('tests')  Step 9: run `step9_ai_analyst` (uses the saved Gemini reply; set MODE = 'api' to call an LLM directly).
 
 ## References
 1. D. Silver, "Cooperative Pathfinding," AIIDE 2005.
