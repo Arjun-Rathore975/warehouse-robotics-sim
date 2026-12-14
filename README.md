@@ -1,4 +1,5 @@
 # Warehouse Robotics Simulation
+[![Tests](https://github.com/Arjun-Rathore975/warehouse-robotics-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/Arjun-Rathore975/warehouse-robotics-sim/actions/workflows/ci.yml)
 Multi-robot warehouse simulation in MATLAB/Simulink: conflict-free path planning, task allocation, and an AI operations analyst.
 
 **Status:** work in progress (MathWorks Global Student Challenge 2026, Robotics track). Solo entry by Arjun Rathore, first-year Mechatronic Engineering, University of Sydney.
@@ -156,6 +157,24 @@ Repeating the fleet-size curve over 5 seeds gives tight error bars (±1–2%):
 
 ![Fleet error bars](results/step8_fleet_errorbars.png)
 
+## Step 10 – Automatic tests + CI
+`tests/test_warehouse.m` has 13 tests, each checking a promise the project makes:
+
+| Area | What is checked |
+|---|---|
+| Layout | walls closed, no station inside a shelf, every pick cell next to a shelf, every station reachable |
+| A* | 20 random trips: valid path, never through a shelf, true shortest length (= BFS), never searches more than Dijkstra; no-path case |
+| Collisions | vertex, swap and "robot has docked" cases counted correctly |
+| Space-time A* | a robot waits when the corridor ahead is reserved |
+| Fleet planning | 12 robots × 3 seeds: zero collisions, every robot visits its pick and ends at its drop |
+| Lifelong sim | zero collisions with all 3 allocation policies; same seed → same result; no robot enters a closed aisle; broken robots stay put |
+
+GitHub Actions (`.github/workflows/ci.yml`) installs MATLAB and runs all tests
+on every push. Its first run caught a real problem: the repo held an older
+`lifelong_sim.m` than the one the Step 8 results came from.
+
+Run locally: `runtests('tests')`
+
 ## Known limitations (next steps)
 - Prioritised planning is **not complete**: at 14 robots, 1% of runs had a robot that couldn't find a path because higher-priority robots blocked it. Smarter priority ordering is planned.
 - Robots in steps 1–6 are grid cells moving at 1 cell/s. Step 7 shows real dynamics average 0.93 m/s, so those throughput numbers are ~7% optimistic.
@@ -169,11 +188,11 @@ Repeating the fleet-size curve over 5 seeds gives tight error bars (±1–2%):
 - [ ] Battery-aware scheduling and charging
 - [x] Simulink and Stateflow robot model (differential drive, Pure Pursuit)
 - [ ] AI operations analyst (LLM proposes, deterministic checks verify)
-- [ ] Unit tests and CI
+- [x] Unit tests and CI
 - [x] Robustness: blocked aisles, robot breakdowns, error bars
 
 ## How to run
-Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.  Step 7 needs Simulink + Stateflow and builds the model automatically. Step 8 takes about 5 minutes.
+Open MATLAB in this folder and run the step scripts in order. Steps 1–6 use plain MATLAB only (`matchpairs` is built in). Steps 5–6 take a few minutes each.  Step 7 needs Simulink + Stateflow and builds the model automatically. Step 8 takes about 5 minutes. Tests: runtests('tests')
 
 ## References
 1. D. Silver, "Cooperative Pathfinding," AIIDE 2005.
