@@ -2,6 +2,7 @@ function tests = test_warehouse
 %TEST_WAREHOUSE Automatic checks for the warehouse planner and simulator.
 %   Run them all with:   runtests('tests')
 %   GitHub Actions runs them on every push (.github/workflows/ci.yml).
+%   No test calls an LLM: the AI analyst's guardrails are tested with fixed inputs.
 %
 %   Each test checks one promise the project makes, e.g. "A* returns the
 %   shortest path", "planned robots never collide", "robots never drive
@@ -177,4 +178,52 @@ function testBrokenRobotsStayPut(tc)
         if all(all(P == P(1,:))), frozen = frozen + 1; end
     end
     verifyGreaterThanOrEqual(tc, frozen, 3);
+end
+
+%% ---------------- Step 9: AI analyst guardrails ----------------
+
+function testGuardrailsRejectBadProposals(tc)
+    W = tc.TestData.W;
+    bad = {
+        {}                                                          % nothing
+        {struct('type', 'teleport')}                                % unknown action
+        {struct('type', 'add_station', 'cell', [4 10])}             % inside a shelf
+        {struct('type', 'add_station', 'cell', [3 10])}             % on a pick face
+        {struct('type', 'add_station', 'cell', [6 38])}             % too close to a station
+        {struct('type', 'open_cells', 'cells', [3 10])}             % not a shelf
+        {struct('type', 'move_station', 'from', [7 38], 'to', [24 38])}   % no station there
+        {struct('type', 'open_cells', 'cells', [(4:5)' [1;1]])}     % outer wall
+        };
+    [r, c] = ndgrid(4:5, 6:16);                                     % 22 cells > limit
+    bad{end+1} = {struct('type', 'open_cells', 'cells', [r(:) c(:)])};
+    for k = 1:numel(bad)
+        [W1, ok, why] = apply_actions(W, bad{k});
+        verifyFalse(tc, ok, sprintf('Bad proposal %d was accepted', k));
+        verifyEqual(tc, W1, W, 'A rejected proposal must not change the layout');
+        verifyNotEmpty(tc, why);
+    end
+end
+
+function testGuardrailsAcceptLegalChanges(tc)
+    W = tc.TestData.W;
+    [W1, ok] = apply_actions(W, {struct('type', 'add_station', 'cell', [24 38])});
+    verifyTrue(tc, ok);
+    verifyEqual(tc, size(W1.drops, 1), size(W.drops, 1) + 1);
+    verifyEqual(tc, sortrows(W1.picks), sortrows(W.picks), 'Adding a station must not change storage');
+    % cutting one shelf column (2 cells) removes exactly the 2 pick faces beside it
+    [W2, ok, ~, info] = apply_actions(W, {struct('type', 'open_cells', 'cells', [4 10; 5 10])});
+    verifyTrue(tc, ok);
+    verifyEqual(tc, info.picksLost, 2);
+    verifyFalse(tc, any(W2.grid(4:5, 10)));
+end
+
+function testLlmReplyParsing(tc)
+    reply = ['Sure! ```json {"proposals":[{"name":"A","rationale":"r","actions":' ...
+             '[{"type":"add_station","cell":[24,38]}]}]} ```'];
+    P = parse_proposals(reply, 'LLM');
+    verifyEqual(tc, numel(P), 1);
+    verifyEmpty(tc, P(1).parseError);
+    verifyEqual(tc, P(1).actions{1}.cell(:)', [24 38]);
+    P = parse_proposals('I cannot help with that.', 'LLM');      % garbage is reported, not crashed on
+    verifyNotEmpty(tc, P(1).parseError);
 end
