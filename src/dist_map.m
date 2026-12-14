@@ -3,13 +3,20 @@ function D = dist_map(G, goal)
 %   D is a column vector (one entry per grid cell, linear index), inf = unreachable.
 %   Used as the A* heuristic: it never overestimates, so the search stays optimal.
 %   Results are cached, because the same few goals (pick cells, stations) repeat.
-persistent cache gridKey
-key = sprintf('%d_%d_%d', size(G,1), size(G,2), nnz(G));
-if isempty(cache) || ~strcmp(key, gridKey)
-    cache = containers.Map('KeyType','double','ValueType','any');
-    gridKey = key;
-end
+%   One cache is kept per grid layout (the last 4 layouts), so blocking an aisle
+%   or a broken-down robot (step 8) gets fresh distances without recomputing
+%   everything when the layout switches back.
+persistent keys maps
+if isempty(keys), keys = {}; maps = {}; end
 [nr, nc] = size(G);
+key = sprintf('%d_%d_%d_%d', nr, nc, nnz(G), sum(find(G)));
+k = find(strcmp(keys, key), 1);
+if isempty(k)
+    keys{end+1} = key;  maps{end+1} = containers.Map('KeyType','double','ValueType','any');
+    if numel(keys) > 4, keys(1) = []; maps(1) = []; end
+    k = numel(keys);
+end
+cache = maps{k};                 % handle object: changes below are kept
 q = sub2ind([nr nc], goal(1), goal(2));
 if isKey(cache, q), D = cache(q); return; end
 

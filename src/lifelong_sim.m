@@ -34,15 +34,31 @@ function R = lifelong_sim(W, n, opts)
 %   R.leadTime     mean time from order arriving to being delivered (s)
 %   R.emptyFrac    share of driving that was empty (to a pick, not carrying)
 %   R.traj         {n x 1} executed [row col] per second (for animation/checks)
+%   R.delivT       time of every delivery (s), for throughput-over-time plots
+%   R.lost         orders lost because the robot carrying them broke down
+%
+%   Disruptions (step 8): opts.events is a struct array with fields t, type, arg:
+%     type 'close'  arg = [K x 2] cells. The aisle closes at time t: robots outside
+%                   can no longer enter; robots already inside finish crossing it.
+%     type 'open'   arg = [K x 2] cells. The aisle opens again.
+%     type 'kill'   arg = number of robots that break down at time t. They stop
+%                   where they are and become obstacles; orders they were carrying
+%                   are lost, orders they were heading to go back to the pool.
 
 def = struct('T', 600, 'warmup', 60, 'window', 16, 'replan', 3, ...
-             'pickTime', 3, 'dropTime', 3, 'seed', 1, 'alloc', 'random', 'nOpen', 30);
+             'pickTime', 3, 'dropTime', 3, 'seed', 1, 'alloc', 'random', 'nOpen', 30, ...
+             'events', struct('t', {}, 'type', {}, 'arg', {}));
 if nargin < 3, opts = struct(); end
 f = fieldnames(def);
 for i = 1:numel(f), if ~isfield(opts, f{i}), opts.(f{i}) = def.(f{i}); end, end
 rng(opts.seed);
 
 G = W.grid;  [nr, nc] = size(G);  Nc = nr * nc;
+Gbase  = G;                    % the warehouse with no disruptions
+closed = false(nr, nc);        % aisle cells that are currently closed
+dead   = false(nr, nc);        % cells with a broken-down robot
+evDone = false(1, numel(opts.events));
+lost   = 0;
 W1 = opts.window + 1;
 idx = @(p) sub2ind([nr nc], p(:,1), p(:,2));
 
@@ -60,6 +76,7 @@ dwell  = zeros(n,1);
 target = zeros(n,2);
 myOrd  = zeros(n,1);           % row in the order pool this robot is serving
 myT    = zeros(n,1);           % that order's arrival time (kept after it leaves the pool)
+alive  = true(n,1);
 
 % ---- Order pool: open orders waiting at random pick cells
 nOpen   = max(opts.nOpen, n + 5);
@@ -73,11 +90,23 @@ traj = zeros(opts.T + 1, n, 2);  traj(1,:,:) = reshape(pos, 1, n, 2);
 
 t = 0;
 while t < opts.T
+    % ================= DISRUPTIONS (step 8) =================
+    for e = find(~evDone & [opts.events.t] <= t)
+        evDone(e) = true;
+        ev = opts.events(e);
+        switch ev.type
+            case 'close', closed(idx(ev.arg)) = true;
+            case 'open',  closed(idx(ev.arg)) = false;
+            case 'kill',  killRobots(ev.arg);
+        end
+        relocateOrders();
+    end
+
     % ================= RE-ASSIGN orders (optimal policy only) ===============
     if strcmp(opts.alloc, 'optimal'), reassign(); end
 
     % ================= PLAN the next window for every robot =================
-    busy = phase == 2 | phase == 4;
+    busy = phase == 2 | phase == 4 | ~alive;   % broken robots also stay put
     order = sortrows([~busy, -waited, rand(n,1), (1:n)']);
     order = order(:,4)';
     for attempt = 1:4
@@ -98,7 +127,8 @@ while t < opts.T
             if busy(i)
                 P = repmat(pos(i,:), W1, 1);        % picking/packing: stay
             else
-                P = window_astar(G, pos(i,:), target(i,:), occ, i, dist_map(G, target(i,:)));
+                Gi = gridFor(i);
+                P = window_astar(Gi, pos(i,:), target(i,:), occ, i, dist_map(Gi, target(i,:)));
             end
             if isempty(P) || any(~ismember(occ(sub2ind(size(occ), idx(P), (1:W1)')), [0 i]))
                 failed(end+1) = i;  %#ok<AGROW>     % boxed in by higher-priority robots
@@ -116,7 +146,7 @@ while t < opts.T
     for s = 2:min(opts.replan + 1, W1)
         if t >= opts.T, break; end
         t = t + 1;
-        for i = 1:n
+        for i = find(alive)'
             newPos = paths{i}(s,:);
             if ~busy(i)
                 if isequal(newPos, pos(i,:)) && ~isequal(pos(i,:), target(i,:))
@@ -167,12 +197,63 @@ R.waitFrac   = waits / max(waits + moving, 1);
 R.planFails  = fails;
 R.traj       = P;
 R.n          = n;
+R.delivT     = delivT;
+R.lost       = lost;
+R.alive      = nnz(alive);
+
+    % ======================= disruption helpers (step 8) ====================
+    function Gi = gridFor(i)
+        % The map robot i plans on. Closed aisles are walls, except for robots
+        % that were already inside when it closed (they may drive out).
+        Gi = Gbase | dead;
+        if ~closed(pos(i,1), pos(i,2)), Gi = Gi | closed; end
+    end
+
+    function killRobots(k)
+        % k moving robots break down: the ones nearest the middle of the
+        % warehouse (worst case: they block busy aisles), never on a station.
+        cand = find(alive & (phase == 1 | phase == 3) & ...
+                    ~ismember(pos, [W.drops; W.chargers], 'rows'));
+        [~, o] = sort(hypot(pos(cand,1) - nr/2, pos(cand,2) - nc/2));
+        for v = cand(o(1:min(k, numel(o))))'
+            alive(v) = false;
+            dead(pos(v,1), pos(v,2)) = true;
+            if phase(v) == 1
+                ordBy(myOrd(v)) = 0;              % order goes back to the pool
+            else
+                lost = lost + 1;                  % it was carrying the order
+            end
+            myOrd(v) = 0;  phase(v) = 0;  target(v,:) = pos(v,:);
+        end
+    end
+
+    function relocateOrders()
+        % Orders whose pick cell is now blocked are cancelled and re-issued
+        % elsewhere; robots heading to them pick a new order.
+        Gout = Gbase | dead | closed;
+        for k = numel(ordT):-1:1
+            if Gout(ordCell(k,1), ordCell(k,2))
+                i = ordBy(k);
+                removeOrder(k);  addOrder(t);
+                if i > 0, myOrd(i) = 0; takeOrder(i); end
+            end
+        end
+    end
+
+    function d = distTo(goal, i)
+        % Walking distance from robot i to a goal (large number if unreachable)
+        Gi = gridFor(i);
+        D = dist_map(Gi, goal);  d = D(idx(pos(i,:)));
+        if ~isfinite(d), d = 1e5; end
+    end
 
     % ======================= order / station helpers =======================
     function addOrder(tNow)
         % New order at a random pick cell that has no open order and no robot on it
         busyCells = [ordCell; pos(phase == 2, :)];
         free = setdiff(W.picks, busyCells, 'rows');
+        blocked = Gbase | dead | closed;
+        free(blocked(idx(free)), :) = [];               % no orders in closed/blocked cells
         ordCell(end+1,:) = free(randi(size(free,1)), :);
         ordT(end+1,1) = tNow;  ordBy(end+1,1) = 0;
     end
@@ -191,9 +272,7 @@ R.n          = n;
                 [~, j] = min(ordT(free));  k = free(j);
             otherwise                                    % greedy / optimal: nearest
                 d = zeros(numel(free),1);
-                for j = 1:numel(free)
-                    D = dist_map(G, ordCell(free(j),:));  d(j) = D(idx(pos(i,:)));
-                end
+                for j = 1:numel(free), d(j) = distTo(ordCell(free(j),:), i); end
                 [~, j] = min(d);  k = free(j);
         end
         ordBy(k) = i;  myOrd(i) = k;  myT(i) = ordT(k);  target(i,:) = ordCell(k,:);
@@ -206,14 +285,13 @@ R.n          = n;
                 s = W.drops(randi(nS), :);
             case 'greedy'                                % nearest station
                 d = zeros(nS,1);
-                for j = 1:nS, D = dist_map(G, W.drops(j,:)); d(j) = D(idx(pos(i,:))); end
+                for j = 1:nS, d(j) = distTo(W.drops(j,:), i); end
                 [~, j] = min(d);  s = W.drops(j,:);
             case 'optimal'                               % distance + expected queue
                 cost = zeros(nS,1);
                 for j = 1:nS
-                    D = dist_map(G, W.drops(j,:));
                     queue = nnz((phase == 3 | phase == 4) & ismember(target, W.drops(j,:), 'rows'));
-                    cost(j) = D(idx(pos(i,:))) + queue * opts.dropTime;
+                    cost(j) = distTo(W.drops(j,:), i) + queue * opts.dropTime;
                 end
                 [~, j] = min(cost);  s = W.drops(j,:);
         end
@@ -226,10 +304,16 @@ R.n          = n;
         if numel(r) < 2, return; end
         cand = find(ordBy == 0 | ismember(ordBy, r));
         C = zeros(numel(r), numel(cand));
+        inside = closed(idx(pos(r,:)));                  % robots still inside a closed aisle
         for j = 1:numel(cand)
-            D = dist_map(G, ordCell(cand(j),:));
+            D = dist_map(Gbase | dead | closed, ordCell(cand(j),:));
             C(:,j) = D(idx(pos(r,:)));
+            if any(inside)
+                D = dist_map(Gbase | dead, ordCell(cand(j),:));
+                C(inside,j) = D(idx(pos(r(inside),:)));
+            end
         end
+        C(~isfinite(C)) = 1e5;
         % Small bonus for keeping the current order, so robots don't flip back
         % and forth between two equally good orders.
         for a = 1:numel(r), C(a, cand == myOrd(r(a))) = C(a, cand == myOrd(r(a))) - 0.5; end
